@@ -1,5 +1,6 @@
 package com.securepay;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -29,6 +30,7 @@ class TransferApiTest {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired EntityManager em;
 
     @Test
     void readsSeededAccount() throws Exception {
@@ -111,11 +113,13 @@ class TransferApiTest {
     }
 
     private BigDecimal balance(String accountNo) {
+        em.flush();   // send Hibernate's pending UPDATEs to the DB before reading with plain JDBC
         return jdbc.queryForObject("SELECT balance FROM accounts WHERE account_no = ?", BigDecimal.class, accountNo);
     }
 
     /** For every non-treasury account: balance == credits - debits in the ledger. */
     private void assertLedgerReconciles() {
+        em.flush();
         Integer mismatches = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM accounts a
                 WHERE a.account_no <> 'SP0000000000'
