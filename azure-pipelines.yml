@@ -1,0 +1,51 @@
+# Runs on every push to main and on every pull request into main
+trigger:
+  branches:
+    include: [ main ]
+pr:
+  branches:
+    include: [ main ]
+
+pool:
+  vmImage: ubuntu-latest        # Microsoft-hosted Linux machine (after the grant is approved)
+
+variables:
+  MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
+  MAVEN_OPTS: -Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)
+
+steps:
+  # 1. Use the JDK 21 that is preinstalled on the build machine
+  - task: JavaToolInstaller@0
+    inputs:
+      versionSpec: '21'
+      jdkArchitectureOption: 'x64'
+      jdkSourceOption: 'PreInstalled'
+    displayName: 'Use JDK 21'
+
+  # 2. Cache downloaded libraries so later builds are faster
+  - task: Cache@2
+    inputs:
+      key: 'maven | "$(Agent.OS)" | pom.xml'
+      restoreKeys: 'maven | "$(Agent.OS)"'
+      path: $(MAVEN_CACHE_FOLDER)
+    displayName: 'Cache Maven libraries'
+
+  # 3. Compile + run tests + package the jar.
+  #    Tests use the in-memory H2 profile, so CI never needs your Oracle wallet or password.
+  - script: mvn -B verify $(MAVEN_OPTS)
+    displayName: 'Build and test'
+
+  # 4. Show test results in the pipeline's "Tests" tab, even when tests fail
+  - task: PublishTestResults@2
+    condition: always()
+    inputs:
+      testResultsFormat: 'JUnit'
+      testResultsFiles: '**/surefire-reports/TEST-*.xml'
+    displayName: 'Publish test results'
+
+  # 5. Save the jar so it can be downloaded or deployed later
+  - task: PublishPipelineArtifact@1
+    inputs:
+      targetPath: '$(System.DefaultWorkingDirectory)/target'
+      artifact: 'securepay-jar'
+    displayName: 'Publish jar'
