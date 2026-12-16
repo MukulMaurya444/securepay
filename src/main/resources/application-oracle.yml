@@ -1,0 +1,17 @@
+# Oracle Autonomous Database (Always Free) via the downloaded wallet.
+# All secrets come from environment variables, never from this file.
+#   DB_SERVICE  e.g. securepaydb_tp    (a service name from tnsnames.ora in the wallet)
+#   TNS_ADMIN   absolute path to the unzipped wallet folder
+#   DB_USER     e.g. SECUREPAY
+#   DB_PASSWORD the app user's password
+spring:
+  datasource:
+    url: jdbc:oracle:thin:@${DB_SERVICE}?TNS_ADMIN=${TNS_ADMIN}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    driver-class-name: oracle.jdbc.OracleDriver
+    hikari:
+      # Always Free ADB allows ~20 concurrent sessions in total. Stay well under it.
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 20000

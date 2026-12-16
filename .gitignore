@@ -1,0 +1,14 @@
+target/
+*.iml
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets: never commit these
+.env
+*.env
+wallet*/
+Wallet_*/
+*.sso
+*.p12
+*.jks

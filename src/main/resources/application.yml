@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: securepay-api
+  profiles:
+    # "h2" = in-memory Oracle-mode DB, no cloud needed. Use "oracle" for Autonomous DB.
+    default: h2
+  jpa:
+    open-in-view: false          # keep DB access inside the service layer
+    hibernate:
+      ddl-auto: none             # schema is owned by Flyway, never by Hibernate
+    properties:
+      hibernate:
+        format_sql: true
+        type.preferred_instant_jdbc_type: TIMESTAMP   # store Instant in plain TIMESTAMP columns
+        jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: 8080
+  error:
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
