@@ -1,5 +1,7 @@
 package com.securepay.error;
 
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -53,8 +55,21 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "CONCURRENT_UPDATE", "Record was changed by another request; retry");
     }
 
+    // Body isn't valid JSON (missing brace, text instead of number, ...)
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail handleUnreadable(HttpMessageNotReadableException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "MALFORMED_JSON", "Request body is not valid JSON");
+    }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
+        // Spring's own web errors (404 unknown URL, 405 wrong method, 415 wrong content type...)
+        // already carry the right status. Pass them through instead of turning them into 500s.
+        if (ex instanceof ErrorResponse er) {
+            ProblemDetail pd = er.getBody();
+            pd.setProperty("code", HttpStatus.valueOf(er.getStatusCode().value()).name());
+            return pd;
+        }
         log.error("Unhandled error", ex);
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Something went wrong");
     }
