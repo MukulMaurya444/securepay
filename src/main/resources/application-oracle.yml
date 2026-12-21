@@ -15,3 +15,7 @@ spring:
       maximum-pool-size: 5
       minimum-idle: 1
       connection-timeout: 20000
+
+securepay:
+  jwt:
+    secret: ${JWT_SECRET}
