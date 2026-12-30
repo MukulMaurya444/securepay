@@ -26,6 +26,21 @@ public class AppUser {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "password_hash")
+    private String passwordHash;   // BCrypt hash; null = cannot log in (e.g. treasury)
+
+    /** Used at signup. */
+    public AppUser(String fullName, String email, String mobile, String passwordHash) {
+        this.fullName = fullName;
+        this.email = email;
+        this.mobile = mobile;
+        this.passwordHash = passwordHash;
+    }
+
+    public String getPasswordHash() { return passwordHash; }
+
+    public boolean isActive() { return "ACTIVE".equals(status); }
+
     protected AppUser() { }
 
     public Long getId() { return id; }

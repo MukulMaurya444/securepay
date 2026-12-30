@@ -20,4 +20,8 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Account a where a.accountNo = :accountNo")
     Optional<Account> findByAccountNoForUpdate(@Param("accountNo") String accountNo);
+
+    /** Next value from the account_no_seq sequence (V4). Native SQL: works on Oracle and H2. */
+    @Query(value = "SELECT account_no_seq.NEXTVAL FROM dual", nativeQuery = true)
+    Number nextAccountNumber();
 }

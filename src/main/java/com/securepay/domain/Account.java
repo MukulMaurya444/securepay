@@ -36,6 +36,15 @@ public class Account {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    /** Used at signup: a new, empty INR account for this user. */
+    public Account(AppUser owner, String accountNo) {
+        this.owner = owner;
+        this.accountNo = accountNo;
+        this.currency = "INR";
+        this.balance = BigDecimal.ZERO;
+        this.status = "ACTIVE";
+    }
+
     protected Account() { }
 
     public boolean isActive() { return "ACTIVE".equals(status); }
