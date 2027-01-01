@@ -16,6 +16,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -67,7 +68,15 @@ public class SecurityConfig {
                 // Let the H2 console (local only) display its pages inside frames
                 .headers(h -> h.frameOptions(f -> f.sameOrigin()))
                 // TEMPORARY (Step 2): everything open. Step 4 replaces this with real rules.
-                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .authorizeHttpRequests(auth -> {
+                    PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+                    auth
+                            .requestMatchers(paths.matcher("/api/v1/auth/**")).permitAll()   // signup, login, refresh, logout
+                            .requestMatchers(paths.matcher("/actuator/health")).permitAll()  // uptime checks
+                            .requestMatchers(paths.matcher("/h2-console/**")).permitAll()    // local DB console (h2 profile only)
+                            .requestMatchers(paths.matcher("/error")).permitAll()            // Spring's error page
+                            .anyRequest().authenticated();                                   // everything else needs a valid JWT
+                })
                 // Read "Authorization: Bearer <JWT>" headers and validate them with the JwtDecoder above
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()));
         return http.build();

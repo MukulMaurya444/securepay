@@ -8,12 +8,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,22 +30,58 @@ class TransferApiTest {
 
     private static final String ASHA = "SP1000000001";
     private static final String ROHAN = "SP1000000002";
+    private static final String ASHA_ID = "2";    // seed order: treasury=1, Asha=2, Rohan=3
+    private static final String ROHAN_ID = "3";
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager em;
 
+    // ---------- security ----------
+
     @Test
-    void readsSeededAccount() throws Exception {
+    void requestWithoutTokenIsRejected() throws Exception {
         mvc.perform(get("/api/v1/accounts/" + ASHA))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void cannotReadSomeoneElsesAccount() throws Exception {
+        mvc.perform(get("/api/v1/accounts/" + ROHAN).with(as(ASHA_ID)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void cannotTransferFromSomeoneElsesAccount() throws Exception {
+        mvc.perform(transfer(UUID.randomUUID().toString(), ROHAN, ASHA, "100").with(as(ASHA_ID)))
+                .andExpect(status().isNotFound());
+
+        assertThat(balance(ROHAN)).isEqualByComparingTo("20000");
+    }
+
+    // ---------- accounts ----------
+
+    @Test
+    void readsOwnAccount() throws Exception {
+        mvc.perform(get("/api/v1/accounts/" + ASHA).with(as(ASHA_ID)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.holderName").value("Asha Verma"))
                 .andExpect(jsonPath("$.balance").value(50000.0));
     }
 
     @Test
+    void listsOnlyMyAccounts() throws Exception {
+        mvc.perform(get("/api/v1/accounts/me").with(as(ASHA_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].accountNo").value(ASHA));
+    }
+
+    // ---------- transfers ----------
+
+    @Test
     void transferMovesMoneyAndWritesLedger() throws Exception {
-        mvc.perform(transfer(UUID.randomUUID().toString(), ASHA, ROHAN, "1500.50"))
+        mvc.perform(transfer(UUID.randomUUID().toString(), ASHA, ROHAN, "1500.50").with(as(ASHA_ID)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.replayed").value(false));
@@ -55,8 +94,8 @@ class TransferApiTest {
     @Test
     void sameIdempotencyKeyDoesNotPayTwice() throws Exception {
         String key = UUID.randomUUID().toString();
-        mvc.perform(transfer(key, ASHA, ROHAN, "1000")).andExpect(status().isCreated());
-        mvc.perform(transfer(key, ASHA, ROHAN, "1000"))
+        mvc.perform(transfer(key, ASHA, ROHAN, "1000").with(as(ASHA_ID))).andExpect(status().isCreated());
+        mvc.perform(transfer(key, ASHA, ROHAN, "1000").with(as(ASHA_ID)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.replayed").value(true));
 
@@ -66,15 +105,15 @@ class TransferApiTest {
     @Test
     void reusedKeyWithDifferentAmountIsRejected() throws Exception {
         String key = UUID.randomUUID().toString();
-        mvc.perform(transfer(key, ASHA, ROHAN, "1000")).andExpect(status().isCreated());
-        mvc.perform(transfer(key, ASHA, ROHAN, "2000"))
+        mvc.perform(transfer(key, ASHA, ROHAN, "1000").with(as(ASHA_ID))).andExpect(status().isCreated());
+        mvc.perform(transfer(key, ASHA, ROHAN, "2000").with(as(ASHA_ID)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
     }
 
     @Test
     void insufficientFundsIsRejected() throws Exception {
-        mvc.perform(transfer(UUID.randomUUID().toString(), ROHAN, ASHA, "150000"))
+        mvc.perform(transfer(UUID.randomUUID().toString(), ROHAN, ASHA, "150000").with(as(ROHAN_ID)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INSUFFICIENT_FUNDS"));
 
@@ -83,7 +122,7 @@ class TransferApiTest {
 
     @Test
     void invalidInputIsRejected() throws Exception {
-        mvc.perform(transfer(UUID.randomUUID().toString(), "BAD", ROHAN, "-5"))
+        mvc.perform(transfer(UUID.randomUUID().toString(), "BAD", ROHAN, "-5").with(as(ASHA_ID)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -91,6 +130,7 @@ class TransferApiTest {
     @Test
     void missingIdempotencyKeyIsRejected() throws Exception {
         mvc.perform(post("/api/v1/transfers")
+                        .with(as(ASHA_ID))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(ASHA, ROHAN, "10")))
                 .andExpect(status().isBadRequest())
@@ -99,7 +139,12 @@ class TransferApiTest {
 
     // ---------- helpers ----------
 
-    private org.springframework.test.web.servlet.RequestBuilder transfer(String key, String from, String to, String amount) {
+    /** Pretends the request carries a valid JWT for this user id, without a real login. */
+    private static RequestPostProcessor as(String userId) {
+        return jwt().jwt(token -> token.subject(userId));
+    }
+
+    private MockHttpServletRequestBuilder transfer(String key, String from, String to, String amount) {
         return post("/api/v1/transfers")
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)

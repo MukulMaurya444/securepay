@@ -41,7 +41,7 @@ public class TransferService {
      * Everything inside this method commits together or rolls back together.
      */
     @Transactional
-    public TransferResponse transfer(TransferRequest req, String idempotencyKey) {
+    public TransferResponse transfer(TransferRequest req, String idempotencyKey, Long userId) {
 
         // 1. Idempotency: a retried request (network timeout on the phone) must not pay twice.
         Optional<FundTransfer> existing = transfers.findByIdempotencyKey(idempotencyKey);
@@ -49,7 +49,8 @@ public class TransferService {
             FundTransfer t = existing.get();
             boolean samePayload = t.getFromAccount().getAccountNo().equals(req.fromAccountNo())
                     && t.getToAccount().getAccountNo().equals(req.toAccountNo())
-                    && t.getAmount().compareTo(req.amount()) == 0;
+                    && t.getAmount().compareTo(req.amount()) == 0
+                    && t.getFromAccount().getOwner().getId().equals(userId);   // NEW: must be the same user
             if (!samePayload) {
                 throw ApiException.unprocessable("IDEMPOTENCY_KEY_REUSED",
                         "Idempotency-Key was already used for a different request");
@@ -60,7 +61,9 @@ public class TransferService {
         if (req.fromAccountNo().equals(req.toAccountNo())) {
             throw ApiException.unprocessable("SAME_ACCOUNT", "Cannot transfer to the same account");
         }
-
+        // Ownership: you may only send money FROM your own account (sending TO anyone is fine)
+        accounts.findByAccountNoAndOwnerId(req.fromAccountNo(), userId)
+                .orElseThrow(() -> ApiException.notFound("Account " + req.fromAccountNo()));
         // 2. Lock both rows in a fixed order (sorted by account number).
         //    If T1 locks A then B while T2 locks B then A, they deadlock. Fixed order prevents that.
         boolean fromFirst = req.fromAccountNo().compareTo(req.toAccountNo()) < 0;

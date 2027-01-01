@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface AccountRepository extends JpaRepository<Account, Long> {
@@ -24,4 +25,10 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     /** Next value from the account_no_seq sequence (V4). Native SQL: works on Oracle and H2. */
     @Query(value = "SELECT account_no_seq.NEXTVAL FROM dual", nativeQuery = true)
     Number nextAccountNumber();
+
+    /** Finds the account only if it belongs to this user (the core of the IDOR check). */
+    Optional<Account> findByAccountNoAndOwnerId(String accountNo, Long ownerId);
+
+    /** All accounts of a user, oldest first, for GET /accounts/me. */
+    List<Account> findByOwnerIdOrderByIdAsc(Long ownerId);
 }
