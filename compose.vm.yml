@@ -1,0 +1,26 @@
+name: securepay
+
+services:
+  securepay:
+    build: .
+    image: securepay:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - /home/ubuntu/secrets/wallet_securepaydb:/wallet:ro
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on:
+      - securepay
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
